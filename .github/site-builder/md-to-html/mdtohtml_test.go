@@ -228,7 +228,7 @@ func TestRender_HomeAndLists(t *testing.T) {
 			`<a href="/posts/p/"><font color="#2c2520">P</font></a>`,
 			">About P<br>2026년 1월 2일</font>", ">First paragraph.</font>", ">전체 보기</font></a>",
 			`<a href="https://a.example"><img src="/a.webp"`,
-			`(<a href="https://i.example"><font color="#857767">iOS</font></a>)`, ">About A</font>",
+			`(<a href="https://i.example"><font color="#756657">iOS</font></a>)`, ">About A</font>",
 		},
 		"posts/index.html": {`width="48"`, `<img src="/posts/p/p.webp"`, "2026년 1월 2일", ">q5</font></a>"},
 		"posts/p/index.html": {

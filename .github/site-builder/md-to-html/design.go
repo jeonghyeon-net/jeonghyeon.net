@@ -22,7 +22,7 @@ const (
 
 	groundColor = "#f8f4ec"
 	inkColor    = "#2c2520" // text
-	quietColor  = "#857767" // secondary text
+	quietColor  = "#756657" // secondary text
 	accentColor = "#b8482a" // links in articles
 	softColor   = "#d0c2ae" // underlines in lists, where the link text has its own color
 	lineColor   = "#ddd2c2"
