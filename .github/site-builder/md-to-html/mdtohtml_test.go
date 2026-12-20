@@ -1,6 +1,7 @@
 package mdtohtml
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -226,10 +227,10 @@ func TestRender_HomeAndLists(t *testing.T) {
 			`<a href="/posts/p/"><img src="/posts/p/p.webp" alt="" width="60"`,
 			`<a href="/posts/p/"><font color="#2c2520">P</font></a>`,
 			">About P<br>2026년 1월 2일</font>", ">First paragraph.</font>", ">전체 보기</font></a>",
-			`<a href="https://a.example"><img src="a.webp"`,
+			`<a href="https://a.example"><img src="/a.webp"`,
 			`(<a href="https://i.example"><font color="#857767">iOS</font></a>)`, ">About A</font>",
 		},
-		"posts/index.html": {`width="48"`, `<img src="p/p.webp"`, "2026년 1월 2일", ">q5</font></a>"},
+		"posts/index.html": {`width="48"`, `<img src="/posts/p/p.webp"`, "2026년 1월 2일", ">q5</font></a>"},
 		"posts/p/index.html": {
 			"<small>P</small></font></h1>", "Body text.", ">2026년 1월 2일</font></p>", `name="description" content="About P"`,
 		},
@@ -253,6 +254,70 @@ func TestRender_HomeAndLists(t *testing.T) {
 	}
 	if strings.Contains(readFile(t, filepath.Join(dist, "index.html")), ">q5<") {
 		t.Error("home page must show only the recent posts")
+	}
+}
+
+func TestRender_Pagination(t *testing.T) {
+	site := func(posts, apps int) map[string]string {
+		files := map[string]string{
+			"index.yaml":      "site:\n  url: https://x.example\n  width: 600\n\ntitles:\n  posts: Posts\n  apps: Apps\n",
+			"header/index.md": "", "footer/index.md": "",
+		}
+		home, list := "# Home\n\nHi.\n\n## Apps\n\n", "# Posts\n\n"
+		for i := 1; i <= apps; i++ {
+			home += fmt.Sprintf("- ![](a.webp) [app%d](https://a.example/%d)\n    - About\n", i, i)
+		}
+		for i := 1; i <= posts; i++ {
+			list += fmt.Sprintf("- [post%d](p%d/)\n", i, i)
+			files[fmt.Sprintf("posts/p%d/index.md", i)] = fmt.Sprintf("# post%d\n\nText.\n", i)
+		}
+		files["index.md"], files["posts/index.md"] = home, list
+		return files
+	}
+	exists := func(dist, name string) bool {
+		_, err := os.Stat(filepath.Join(dist, name))
+		return err == nil
+	}
+
+	dist := t.TempDir()
+	if err := Render(writeSite(t, site(21, 11)), dist); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]struct{ has, not []string }{
+		"index.html":              {[]string{">post5<", ">app5<", `<a href="/posts/">`, `<a href="/apps/">`}, []string{">post6<", ">app6<"}},
+		"posts/index.html":        {[]string{">post10<", "1 / 3", `<a href="/posts/page/2/">`}, []string{">post11<", "이전"}},
+		"posts/page/2/index.html": {[]string{">post11<", ">post20<", "2 / 3", `<a href="/posts/">`, `<a href="/posts/page/3/">`, `href="/posts/p11/"`, "<title>Posts (2쪽)</title>"}, []string{">post10<", ">post21<"}},
+		"posts/page/3/index.html": {[]string{">post21<", "3 / 3"}, []string{"다음"}},
+		"apps/index.html":         {[]string{">app10<", `src="/a.webp"`, `<a href="/apps/page/2/">`, "<title>Apps</title>"}, []string{">app11<"}},
+		"apps/page/2/index.html":  {[]string{">app11<", `<a href="/apps/">`}, []string{">app10<"}},
+		"sitemap.xml":             {[]string{"https://x.example/posts/page/3/", "https://x.example/apps/"}, nil},
+		"llms.txt":                {[]string{"/posts/p21/"}, []string{"/page/"}},
+	} {
+		html := readFile(t, filepath.Join(dist, name))
+		for _, w := range want.has {
+			if !strings.Contains(html, w) {
+				t.Errorf("%s: missing %q", name, w)
+			}
+		}
+		for _, w := range want.not {
+			if strings.Contains(html, w) {
+				t.Errorf("%s: unexpected %q", name, w)
+			}
+		}
+	}
+
+	dist = t.TempDir()
+	if err := Render(writeSite(t, site(10, 5)), dist); err != nil {
+		t.Fatal(err)
+	}
+	if exists(dist, "posts/page") || exists(dist, "apps") {
+		t.Error("short lists must not be split")
+	}
+
+	files := site(11, 0)
+	files["posts/page/2/index.md"] = "# Clash\n"
+	if err := Render(writeSite(t, files), t.TempDir()); err == nil {
+		t.Error("expected an error when a page of a list would replace a post")
 	}
 }
 

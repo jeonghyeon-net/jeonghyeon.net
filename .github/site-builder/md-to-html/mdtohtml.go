@@ -220,6 +220,7 @@ type pageInfo struct {
 	date        string
 	isPost      bool
 	is404       bool
+	isList      bool // made from a long list; only in the sitemap
 }
 
 // Render converts contentDir into distDir with HTML pages, sitemap, feed, and llms.txt.
@@ -325,12 +326,12 @@ func Render(contentDir, distDir string) error {
 				imageURL = firstImage
 			}
 
-			link, body, err := layoutPage(cfg, contentDir, slashRel, src, meta, headerHTML, bodyHTML, footerHTML)
+			layouts, err := layoutPages(cfg, contentDir, slashRel, src, meta, headerHTML, bodyHTML, footerHTML)
 			if err != nil {
 				return fmt.Errorf("layout %s: %w", relPath, err)
 			}
 
-			html := pageTemplate(cfg, title, description, pageURL, siteURL, imageURL, link, body)
+			html := pageTemplate(cfg, title, description, pageURL, siteURL, imageURL, layouts[0].link, layouts[0].body)
 
 			// Determine output .html path
 			htmlDestPath := strings.TrimSuffix(destPath, ".md") + ".html"
@@ -339,6 +340,19 @@ func Render(contentDir, distDir string) error {
 			}
 			if err := os.WriteFile(htmlDestPath, []byte(html), 0644); err != nil {
 				return fmt.Errorf("write %s: %w", htmlDestPath, err)
+			}
+
+			for _, p := range layouts[1:] {
+				url := siteURL + "/" + p.path
+				html := pageTemplate(cfg, p.title, "", url, siteURL, "", p.link, p.body)
+				dest := filepath.Join(distDir, filepath.FromSlash(p.path), "index.html")
+				if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+					return err
+				}
+				if err := os.WriteFile(dest, []byte(html), 0644); err != nil {
+					return fmt.Errorf("write %s: %w", dest, err)
+				}
+				pages = append(pages, pageInfo{title: p.title, url: url, isList: true})
 			}
 
 			// Also copy the original .md file
@@ -468,12 +482,12 @@ func RenderSingle(contentDir, mdPath string, w io.Writer) error {
 		imageURL = firstImage
 	}
 
-	link, body, err := layoutPage(cfg, contentDir, slashRel, src, meta, headerHTML, bodyHTML, footerHTML)
+	layouts, err := layoutPages(cfg, contentDir, slashRel, src, meta, headerHTML, bodyHTML, footerHTML)
 	if err != nil {
 		return fmt.Errorf("layout %s: %w", mdPath, err)
 	}
 
-	html := pageTemplate(cfg, title, description, pageURL, siteURL, imageURL, link, body)
+	html := pageTemplate(cfg, title, description, pageURL, siteURL, imageURL, layouts[0].link, layouts[0].body)
 	_, err = io.WriteString(w, html)
 	return err
 }
@@ -534,7 +548,7 @@ func writeLLMs(distDir string, cfg markdownutil.SiteConfig, pages []pageInfo) er
 	sb.WriteString("## 페이지\n")
 
 	for _, p := range pages {
-		if p.is404 {
+		if p.is404 || p.isList {
 			continue
 		}
 		if p.description != "" {

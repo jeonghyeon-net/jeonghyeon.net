@@ -28,8 +28,9 @@ const (
 	lineColor   = "#ddd2c2"
 	codeColor   = "#efe8db"
 
-	listWidth   = "480"
-	recentPosts = 5 // posts on the home page
+	listWidth = "480"
+	onHome    = 5  // items of a section on the home page
+	perPage   = 10 // items on a page of a full list
 )
 
 // quietFont is for secondary text: descriptions, labels, the footer.
@@ -117,40 +118,100 @@ func imageSize(dir, src string) (width, height int, err error) {
 	return size.Width, size.Height, err
 }
 
-// layoutPage picks the layout of a page: home, list of child pages, or article.
-// It returns the link color for BODY and the contents of BODY.
-func layoutPage(cfg markdownutil.SiteConfig, contentDir, slashRel string, src []byte, meta markdownutil.PostMeta, headerHTML, bodyHTML, footerHTML string) (link, body string, err error) {
+// page is the result of a layout. One Markdown file can make several pages: long
+// lists are split, and the home page has a full list for each long section.
+type page struct {
+	path  string // below the site root, like "posts/page/2/"; empty for the page of the file itself
+	title string // only for pages with a path
+	link  string // link color for BODY
+	body  string // contents of BODY
+}
+
+// layoutPages picks the layout of a file: home, list of child pages, or article.
+// The first page is the one of the file itself.
+func layoutPages(cfg markdownutil.SiteConfig, contentDir, slashRel string, src []byte, meta markdownutil.PostMeta, headerHTML, bodyHTML, footerHTML string) ([]page, error) {
 	if slashRel == "index.md" {
-		body, err = homePage(cfg, contentDir, string(src), headerHTML)
-		return softColor, column(listWidth, "", body+footerBlock(footerHTML)), err
+		return homePages(cfg, contentDir, string(src), headerHTML, footerHTML)
 	}
 
-	_, header, _ := logo(contentDir, headerHTML, 48)
-	header = gap(12) + centered(strings.TrimSpace(strings.ReplaceAll(header, "<hr>", ""))) + gap(12)
+	pageDir := filepath.Dir(filepath.Join(contentDir, filepath.FromSlash(slashRel)))
+	base := strings.TrimSuffix(slashRel, "index.md")
+	_, rest, _ := strings.Cut(strings.TrimSpace(string(src)), "\n")
+	entries, err := childPages(cfg, pageDir, "/"+base, rest)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) > 0 {
+		pages, err := listPages(cfg, contentDir, headerHTML, footerHTML, markdownutil.ExtractH1(src), base, entries)
+		if err != nil {
+			return nil, err
+		}
+		pages[0].path = ""
+		return pages, nil
+	}
+
 	title := ""
 	if m := titleRe.FindStringSubmatch(bodyHTML); m != nil {
 		title = tagRe.ReplaceAllString(m[1], "")
 		bodyHTML = bodyHTML[len(m[0]):]
 	}
-
-	pageDir := filepath.Dir(filepath.Join(contentDir, filepath.FromSlash(slashRel)))
-	_, rest, _ := strings.Cut(strings.TrimSpace(string(src)), "\n")
-	entries, err := childPages(cfg, pageDir, "", rest)
-	if err != nil {
-		return "", "", err
-	}
-	if len(entries) > 0 {
-		list := header + label(cfg, "h1", title, "") + strings.Join(entries, "")
-		return softColor, column(listWidth, "", list+footerBlock(footerHTML)), nil
-	}
-
 	bodyHTML = fitImages(cfg, pageDir, bodyHTML) + seriesNavHTML(cfg, contentDir, slashRel)
 	date := ""
 	if meta.Date != "" {
 		date = `<p align="center">` + quietFont(cfg).Tag(2, quietColor) + showDate(meta.Date) + "</font></p>\n"
 	}
-	return accentColor, column(cfg.Width, "", header+`<h1 align="center">`+quietFont(cfg).Tag(5, inkColor)+"<small>"+title+"</small></font></h1>\n"+date+gap(16)) +
-		articleBody(cfg, bodyHTML) + column(cfg.Width, "", footerBlock(footerHTML)), nil
+	body := column(cfg.Width, "", headerBlock(contentDir, headerHTML)+`<h1 align="center">`+quietFont(cfg).Tag(5, inkColor)+"<small>"+title+"</small></font></h1>\n"+date+gap(16)) +
+		articleBody(cfg, bodyHTML) + column(cfg.Width, "", footerBlock(footerHTML))
+	return []page{{link: accentColor, body: body}}, nil
+}
+
+// headerBlock is the header of every page but the home page.
+func headerBlock(contentDir, headerHTML string) string {
+	_, header, _ := logo(contentDir, headerHTML, 48)
+	return gap(12) + centered(strings.TrimSpace(strings.ReplaceAll(header, "<hr>", ""))) + gap(12)
+}
+
+// listPages splits entries into pages at base, base/page/2/, and so on.
+func listPages(cfg markdownutil.SiteConfig, contentDir, headerHTML, footerHTML, title, base string, entries []string) ([]page, error) {
+	total := (len(entries) + perPage - 1) / perPage
+	var pages []page
+	for n := 1; n <= total; n++ {
+		p := page{path: listPath(base, n), title: title, link: softColor}
+		if n > 1 {
+			p.title = fmt.Sprintf("%s (%d쪽)", title, n)
+			if _, err := os.Stat(filepath.Join(contentDir, filepath.FromSlash(p.path))); err == nil {
+				return nil, fmt.Errorf("%s is needed for the list at %s", p.path, base)
+			}
+		}
+		items := entries[(n-1)*perPage : min(n*perPage, len(entries))]
+		p.body = column(listWidth, "", headerBlock(contentDir, headerHTML)+label(cfg, "h1", escapeHTML(title), "")+
+			strings.Join(items, "")+pager(cfg, base, n, total)+footerBlock(footerHTML))
+		pages = append(pages, p)
+	}
+	return pages, nil
+}
+
+func listPath(base string, n int) string {
+	if n == 1 {
+		return base
+	}
+	return base + "page/" + strconv.Itoa(n) + "/"
+}
+
+// pager links to the pages before and after page n of a list.
+func pager(cfg markdownutil.SiteConfig, base string, n, total int) string {
+	if total == 1 {
+		return ""
+	}
+	const space = " &nbsp;&nbsp; "
+	html := strconv.Itoa(n) + " / " + strconv.Itoa(total)
+	if n > 1 {
+		html = `<a href="/` + escapeAttr(listPath(base, n-1)) + `">이전</a>` + space + html
+	}
+	if n < total {
+		html += space + `<a href="/` + escapeAttr(listPath(base, n+1)) + `">다음</a>`
+	}
+	return gap(24) + `<p align="center">` + quietFont(cfg).Tag(2, quietColor) + colorLinks(html, quietColor) + "</font></p>\n"
 }
 
 // label is a small heading with a line below it.
@@ -233,9 +294,10 @@ func describe(src []byte, meta markdownutil.PostMeta) string {
 	return strings.Join(strings.Fields(markdownutil.ExtractFirstParagraph(src)), " ")
 }
 
-// homePage shows the logo and the introduction, then the recent posts and each
-// h2 section, whose list items become entries and nested items their details.
-func homePage(cfg markdownutil.SiteConfig, contentDir, src, headerHTML string) (string, error) {
+// homePages makes the home page: the logo and the introduction, then the first
+// posts and the first items of each h2 section. A section named in the titles of
+// the site configuration also gets its own list when it has more items.
+func homePages(cfg markdownutil.SiteConfig, contentDir, src, headerHTML, footerHTML string) ([]page, error) {
 	sections := strings.Split(strings.TrimSpace(src), "\n## ")
 	name, intro, _ := strings.Cut(sections[0], "\n")
 	heading := quietFont(cfg).Tag(5, inkColor) + escapeHTML(strings.TrimPrefix(name, "# ")) + "</font>"
@@ -246,73 +308,103 @@ func homePage(cfg markdownutil.SiteConfig, contentDir, src, headerHTML string) (
 	font.Size = 3
 	intro, err := markdownutil.MarkdownToStyledHTML([]byte(intro), font)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	var b strings.Builder
 	b.WriteString(gap(20) + `<h1 align="center">` + heading + "</h1>\n" + centered(intro) + gap(20))
 	labels := 0
-	addLabel := func(text, more string) {
+	section := func(title, base string, entries []string) {
 		if labels++; labels > 1 {
 			b.WriteString(gap(24))
 		}
-		b.WriteString(label(cfg, "h2", escapeHTML(text), more))
+		more := ""
+		if base != "" && len(entries) > onHome {
+			entries, more = entries[:onHome], `<a href="/`+escapeAttr(base)+`">전체 보기</a>`
+		}
+		b.WriteString(label(cfg, "h2", escapeHTML(title), more) + strings.Join(entries, ""))
 	}
 
 	if posts, err := os.ReadFile(filepath.Join(contentDir, "posts", "index.md")); err == nil {
 		name, list, _ := strings.Cut(strings.TrimSpace(string(posts)), "\n")
 		entries, err := childPages(cfg, filepath.Join(contentDir, "posts"), "/posts/", list)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if len(entries) > 0 {
-			more := ""
-			if len(entries) > recentPosts {
-				entries, more = entries[:recentPosts], `<a href="/posts/">전체 보기</a>`
-			}
-			addLabel(strings.TrimPrefix(name, "# "), more)
-			b.WriteString(strings.Join(entries, ""))
+			section(strings.TrimPrefix(name, "# "), "posts/", entries)
 		}
 	}
 
-	for _, section := range sections[1:] {
-		name, section, _ := strings.Cut(section, "\n")
-		addLabel(name, "")
-		var head string
-		var details []string
-		flush := func() {
-			if head == "" {
-				return
-			}
-			image, href, title, extra := "", "", head, ""
-			if icon := iconRe.FindStringSubmatch(title); icon != nil {
-				image, title = icon[1], title[len(icon[0]):]
-			}
-			if loc := linkRe.FindStringSubmatchIndex(title); loc != nil && loc[0] == 0 {
-				href, extra, title = title[loc[2]:loc[3]], strings.TrimSpace(title[loc[1]:]), title[loc[4]:loc[5]]
-			}
-			b.WriteString(entry(cfg, image, href, title, extra, strings.Join(details, "<br>")))
-			head, details = "", nil
+	pages := []page{{link: softColor}}
+	for _, text := range sections[1:] {
+		name, list, _ := strings.Cut(text, "\n")
+		entries, err := sectionEntries(cfg, list)
+		if err != nil {
+			return nil, err
 		}
-		for _, item := range strings.Split(strings.TrimSpace(section), "\n") {
-			text := strings.TrimSpace(item)
-			if text == "" {
-				continue
+		base := ""
+		for dir, title := range cfg.Titles {
+			if title == name && dir != "posts" {
+				base = dir + "/"
 			}
-			html, err := markdownutil.InlineHTML(strings.TrimPrefix(text, "- "))
+		}
+		section(name, base, entries)
+		if base != "" && len(entries) > onHome {
+			if _, err := os.Stat(filepath.Join(contentDir, base)); err == nil {
+				return nil, fmt.Errorf("%s is needed for the list of %s", base, name)
+			}
+			lists, err := listPages(cfg, contentDir, headerHTML, footerHTML, name, base, entries)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
-			if strings.HasPrefix(item, " ") {
-				details = append(details, html)
-				continue
+			pages = append(pages, lists...)
+		}
+	}
+	pages[0].body = column(listWidth, "", b.String()+footerBlock(footerHTML))
+	return pages, nil
+}
+
+// sectionEntries turns the list items of a home page section into entries and
+// their nested items into details.
+func sectionEntries(cfg markdownutil.SiteConfig, list string) ([]string, error) {
+	var entries, details []string
+	var head string
+	flush := func() {
+		if head == "" {
+			return
+		}
+		image, href, title, extra := "", "", head, ""
+		if icon := iconRe.FindStringSubmatch(title); icon != nil {
+			image, title = icon[1], title[len(icon[0]):]
+			if !strings.HasPrefix(image, "/") && !strings.Contains(image, ":") {
+				image = "/" + image // also shown on pages below the home page
 			}
-			flush()
-			head = html
+		}
+		if loc := linkRe.FindStringSubmatchIndex(title); loc != nil && loc[0] == 0 {
+			href, extra, title = title[loc[2]:loc[3]], strings.TrimSpace(title[loc[1]:]), title[loc[4]:loc[5]]
+		}
+		entries = append(entries, entry(cfg, image, href, title, extra, strings.Join(details, "<br>")))
+		head, details = "", nil
+	}
+	for _, item := range strings.Split(strings.TrimSpace(list), "\n") {
+		text := strings.TrimSpace(item)
+		if text == "" {
+			continue
+		}
+		html, err := markdownutil.InlineHTML(strings.TrimPrefix(text, "- "))
+		if err != nil {
+			return nil, err
+		}
+		if strings.HasPrefix(item, " ") {
+			details = append(details, html)
+			continue
 		}
 		flush()
+		head = html
 	}
-	return b.String(), nil
+	flush()
+	return entries, nil
 }
 
 // fitImages centers each image in an article at its own size, or narrower when
