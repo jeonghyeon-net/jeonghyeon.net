@@ -6,6 +6,23 @@
 
 만드는 방식은 단순하다. 글은 Markdown으로 쓰고, Go로 만든 작은 빌더가 HTML로 바꾼다. 결과물은 HTML 4.01 Transitional에 있는 요소와 속성만 쓴다. 레이아웃은 표로 잡고, 글자 색과 크기는 `<font>`로, 배경색은 `bgcolor`로 정한다. 웹폰트도 받지 않는다. 기기에 이미 있는 글꼴을 순서대로 적어두고, 있는 걸 쓴다. 이미지는 WebP만 허용하고, 홈에는 글과 앱을 5개씩만 보여준다. 빌드할 때는 결과물에 스타일 태그나 스크립트 태그나 style 속성이 섞여 있으면 실패하게 해뒀다. 편법으로 슬쩍 넣는 것도 막으려는 거다.
 
+실제로 나오는 모양은 이렇다. 줄바꿈만 읽기 좋게 바꿨다.
+
+```html
+<meta name="viewport"
+  content="width=device-width,
+  initial-scale=1">
+<body bgcolor="#f8f4ec"
+  text="#2c2520" link="#d0c2ae">
+<table align="center" border="0"
+  cellspacing="0" cellpadding="8">
+<tr><td width="600">
+<p><font size="4"><small>
+본문은 이렇게 나온다.
+</small></font></p>
+</td></tr></table>
+```
+
 여기서 HTML 4.01이 뭔지 짚고 넘어가야 한다. 1999년에 나온 규격인데, 당시에도 이미 세 갈래가 있었다. Strict는 모양을 정하는 요소와 속성을 빼고 CSS로 넘기라는 쪽이었고, Transitional은 예전 페이지가 깨지지 않게 그걸 허용하는 쪽이었다. 이름 그대로 과도기용이다. 이 사이트는 그 과도기를 목적지로 삼은 셈이다.
 
 그래서 지금 기준으로 보면 deprecated, 요즘 말로는 obsolete한 것들을 잔뜩 쓴다. 글자 모양을 정하는 `<font>`, 배경색과 글자색과 링크 색을 정하는 `bgcolor`와 `text`와 `link`와 `vlink`, 정렬을 정하는 `align`, 표의 간격과 테두리를 정하는 `cellpadding`과 `cellspacing`과 `border`, 칸의 너비와 높이와 세로 정렬을 정하는 `width`와 `height`와 `valign`이 그렇다. Globalping 글 하나에만 `<font>`가 60개, 레이아웃용 표가 18개, `align`이 22개 들어 있다. 표 자체가 사라진 요소는 아니지만, 표를 데이터가 아니라 레이아웃에 쓰는 건 의미와 어긋난다. [지금의 HTML 표준](https://html.spec.whatwg.org/dev/obsolete.html)에서는 이런 것들을 쓰지 말라고 못 박아 뒀고, 검사기에 넣으면 오류로 나온다.
