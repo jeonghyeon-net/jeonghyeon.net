@@ -73,7 +73,7 @@ image: photo.webp
 ## HTML만 쓴다
 
 - CSS와 JS를 쓰지 않는다. 편법도 안 된다.
-- HTML 4.01 Transitional에 있는 요소와 속성만 쓴다. 표 레이아웃, `bgcolor`, `<font>`는 써도 된다.
+- 본문의 모양은 HTML 4.01 Transitional에 있는 요소와 속성만으로 정한다. 표 레이아웃, `bgcolor`, `<font>`는 써도 된다. viewport, theme-color, Open Graph의 `property` 같은 메타 정보는 지금 방식으로 쓴다.
 - 320px 화면에서 가로로 넘치면 안 된다.
 
 ## 디자인
