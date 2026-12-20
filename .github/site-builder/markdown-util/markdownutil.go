@@ -9,7 +9,6 @@ import (
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
 )
 
@@ -186,17 +185,4 @@ func ExtractFirstImage(source []byte) string {
 	})
 
 	return result
-}
-
-// MarkdownToHTML converts a markdown source to an HTML string.
-func MarkdownToHTML(source []byte) (string, error) {
-	var buf bytes.Buffer
-	md := goldmark.New(
-		goldmark.WithExtensions(extension.GFM),
-	)
-	if err := md.Convert(source, &buf); err != nil {
-		return "", err
-	}
-	html := strings.ReplaceAll(buf.String(), "<table>", `<table border="1" cellpadding="6" cellspacing="0">`)
-	return html, nil
 }

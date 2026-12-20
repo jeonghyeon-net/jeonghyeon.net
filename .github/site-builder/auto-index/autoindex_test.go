@@ -123,3 +123,28 @@ func keys(m map[string]string) []string {
 	}
 	return result
 }
+
+func TestGenerate_NewestFirst(t *testing.T) {
+	root := t.TempDir()
+	for name, date := range map[string]string{"a": "2026-01-01", "b": "2026-03-01", "c": ""} {
+		dir := filepath.Join(root, "posts", name)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.md"), []byte("# "+name+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if date != "" {
+			if err := os.WriteFile(filepath.Join(dir, "index.yaml"), []byte("date: "+date+"\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	generated, err := Generate(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := generated["posts/index.md"], "# Posts\n\n- [b](b/)\n- [a](a/)\n- [c](c/)\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

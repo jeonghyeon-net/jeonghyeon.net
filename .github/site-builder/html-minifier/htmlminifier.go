@@ -1,6 +1,7 @@
 package htmlminifier
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 
@@ -32,6 +33,11 @@ func MinifyDir(dir string) error {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
+		}
+
+		// The minifier rewrites markup into HTML5 syntax, which is invalid in HTML 4.01.
+		if bytes.HasPrefix(data, []byte("<!DOCTYPE HTML PUBLIC")) {
+			return nil
 		}
 
 		minified, err := m.String("text/html", string(data))

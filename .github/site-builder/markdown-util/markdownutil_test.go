@@ -1,7 +1,6 @@
 package markdownutil_test
 
 import (
-	"strings"
 	"testing"
 
 	markdownutil "github.com/jeonghyeon-net/jeonghyeon.net/.github/site-builder/markdown-util"
@@ -83,18 +82,26 @@ func TestExtractFirstParagraph_HeadingOnly(t *testing.T) {
 	}
 }
 
-// MarkdownToHTML tests
+// MarkdownToStyledHTML tests
 
-func TestMarkdownToHTML_Basic(t *testing.T) {
-	src := []byte("# Title\n\nA paragraph.")
-	html, err := markdownutil.MarkdownToHTML(src)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+func TestMarkdownToStyledHTML(t *testing.T) {
+	style := markdownutil.FontStyle{Face: "x", Size: 2}
+	f := `<font face="x" size="2">`
+	tests := []struct{ name, in, want string }{
+		{"heading", "# T", `<h1><font face="x" size="5">T</font></h1>` + "\n"},
+		{"font stays inside paragraph", "a **b**", "<p>" + f + "a <strong>b</strong></font></p>\n"},
+		{"no font in code block", "```\nls\n```", "<pre><code>ls\n</code></pre>\n"},
+		{"nested list", "- a\n  - b", "<ul>\n<li>" + f + "a</font>\n<ul>\n<li>" + f + "b</font></li>\n</ul>\n</li>\n</ul>\n"},
 	}
-	if !strings.Contains(html, "<h1>") {
-		t.Errorf("expected <h1> in output, got: %s", html)
-	}
-	if !strings.Contains(html, "<p>") {
-		t.Errorf("expected <p> in output, got: %s", html)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := markdownutil.MarkdownToStyledHTML([]byte(tt.in), style)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
 	}
 }

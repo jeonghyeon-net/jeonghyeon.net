@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jeonghyeon-net/jeonghyeon.net/.github/site-builder/internal/sitepath"
 	markdownutil "github.com/jeonghyeon-net/jeonghyeon.net/.github/site-builder/markdown-util"
@@ -49,21 +50,21 @@ func relPathToURL(relPath, siteURL string) string {
 }
 
 // pageTemplate builds a full HTML page.
-func pageTemplate(cfg markdownutil.SiteConfig, title, description, pageURL, siteURL, imageURL, headerHTML, bodyHTML, footerHTML string) string {
+func pageTemplate(cfg markdownutil.SiteConfig, title, description, pageURL, siteURL, imageURL, link, body string) string {
 	var b strings.Builder
-	b.WriteString("<!DOCTYPE html>\n<html lang=\"" + escapeAttr(cfg.Lang) + "\">\n<head>\n")
-	b.WriteString("  <meta charset=\"utf-8\">\n")
+	b.WriteString(doctype + "\n<html lang=\"" + escapeAttr(cfg.Lang) + "\">\n<head>\n")
+	b.WriteString("  <meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\n")
 	b.WriteString("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
-	b.WriteString("  <meta name=\"color-scheme\" content=\"light dark\">\n")
+	b.WriteString("  <meta name=\"theme-color\" content=\"" + groundColor + "\">\n")
 	b.WriteString("  <meta name=\"description\" content=\"" + escapeAttr(description) + "\">\n")
 	b.WriteString("  <meta name=\"author\" content=\"" + escapeAttr(cfg.Author) + "\">\n")
-	b.WriteString("  <meta property=\"og:title\" content=\"" + escapeAttr(title) + "\">\n")
-	b.WriteString("  <meta property=\"og:description\" content=\"" + escapeAttr(description) + "\">\n")
-	b.WriteString("  <meta property=\"og:url\" content=\"" + escapeAttr(pageURL) + "\">\n")
-	b.WriteString("  <meta property=\"og:type\" content=\"website\">\n")
-	b.WriteString("  <meta property=\"og:site_name\" content=\"" + escapeAttr(cfg.Name) + "\">\n")
+	b.WriteString("  <meta name=\"og:title\" content=\"" + escapeAttr(title) + "\">\n")
+	b.WriteString("  <meta name=\"og:description\" content=\"" + escapeAttr(description) + "\">\n")
+	b.WriteString("  <meta name=\"og:url\" content=\"" + escapeAttr(pageURL) + "\">\n")
+	b.WriteString("  <meta name=\"og:type\" content=\"website\">\n")
+	b.WriteString("  <meta name=\"og:site_name\" content=\"" + escapeAttr(cfg.Name) + "\">\n")
 	if imageURL != "" {
-		b.WriteString("  <meta property=\"og:image\" content=\"" + escapeAttr(imageURL) + "\">\n")
+		b.WriteString("  <meta name=\"og:image\" content=\"" + escapeAttr(imageURL) + "\">\n")
 		b.WriteString("  <meta name=\"twitter:card\" content=\"summary_large_image\">\n")
 		b.WriteString("  <meta name=\"twitter:image\" content=\"" + escapeAttr(imageURL) + "\">\n")
 	} else {
@@ -77,14 +78,20 @@ func pageTemplate(cfg markdownutil.SiteConfig, title, description, pageURL, site
 	b.WriteString("  <meta name=\"naver-site-verification\" content=\"f73475deafb4e1d4078595eb2f85688ef17ca83c\">\n")
 	b.WriteString("  <meta name=\"msvalidate.01\" content=\"F886743B6BEC1975804AFAF0B7D1F5A8\">\n")
 	b.WriteString("  <link rel=\"icon\" href=\"/favicon.ico\">\n")
-	b.WriteString("</head>\n<body>\n")
-	b.WriteString("<font face=\"" + escapeAttr(cfg.Font) + "\">\n")
-	b.WriteString("<table align=\"center\" width=\"" + cfg.Width + "\"><tr><td>\n")
-	b.WriteString("<header>" + headerHTML + "</header>\n")
-	b.WriteString("<main>" + bodyHTML + "</main>\n")
-	b.WriteString("<footer>" + footerHTML + "</footer>\n")
-	b.WriteString("</td></tr></table>\n</font>\n</body>\n</html>\n")
+	b.WriteString("</head>\n<body bgcolor=\"" + groundColor + "\" text=\"" + inkColor + "\" link=\"" + link + "\" vlink=\"" + link + "\">\n")
+	b.WriteString(body)
+	b.WriteString("</body>\n</html>\n")
 	return b.String()
+}
+
+// pageMeta loads the index.yaml next to a page. The one at the site root is the
+// site configuration, so pages there have none.
+func pageMeta(contentDir, mdPath string) (markdownutil.PostMeta, error) {
+	dir := filepath.Dir(mdPath)
+	if filepath.Clean(dir) == filepath.Clean(contentDir) {
+		return markdownutil.PostMeta{}, nil
+	}
+	return markdownutil.LoadPostMeta(dir)
 }
 
 // copyFile copies src to dst, creating any necessary parent directories.
@@ -139,7 +146,7 @@ func seriesDirTitle(name string) string {
 // seriesNavHTML returns prev/next navigation HTML for a series post.
 // slashRel is the slash-separated relative path, e.g. "posts/series/01-title/index.md".
 // Returns empty string if the file is not part of a series.
-func seriesNavHTML(contentDir, slashRel string) string {
+func seriesNavHTML(cfg markdownutil.SiteConfig, contentDir, slashRel string) string {
 	parts := strings.Split(slashRel, "/")
 	if len(parts) < 3 {
 		return ""
@@ -196,20 +203,13 @@ func seriesNavHTML(contentDir, slashRel string) string {
 	}
 
 	var b strings.Builder
-	b.WriteString("\n<hr>\n<table width=\"100%\"><tr>")
-	b.WriteString("<td>")
+	font := quietFont(cfg).Tag(2, "")
 	if prev != "" {
-		b.WriteString("&larr; ")
-		b.WriteString(prev)
+		b.WriteString("\n<p>" + font + "&larr; " + prev + "</font></p>")
 	}
-	b.WriteString("</td>")
-	b.WriteString("<td align=\"right\">")
 	if next != "" {
-		b.WriteString(next)
-		b.WriteString(" &rarr;")
+		b.WriteString("\n<p>" + font + next + " &rarr;</font></p>")
 	}
-	b.WriteString("</td>")
-	b.WriteString("</tr></table>")
 	return b.String()
 }
 
@@ -217,6 +217,7 @@ type pageInfo struct {
 	title       string
 	description string
 	url         string
+	date        string
 	isPost      bool
 	is404       bool
 }
@@ -225,6 +226,12 @@ type pageInfo struct {
 func Render(contentDir, distDir string) error {
 	cfg := markdownutil.LoadConfig(contentDir)
 	siteURL := cfg.URL
+	if cfg.Description == "" {
+		// Describe the site with the introduction on the home page.
+		if home, err := os.ReadFile(filepath.Join(contentDir, "index.md")); err == nil {
+			cfg.Description = describe(home, markdownutil.PostMeta{})
+		}
+	}
 
 	// Read layout files
 	headerSrc, err := os.ReadFile(filepath.Join(contentDir, "header", "index.md"))
@@ -236,11 +243,11 @@ func Render(contentDir, distDir string) error {
 		return fmt.Errorf("read footer/index.md: %w", err)
 	}
 
-	headerHTML, err := markdownutil.MarkdownToHTML(headerSrc)
+	headerHTML, err := markdownutil.MarkdownToStyledHTML(headerSrc, quietFont(cfg))
 	if err != nil {
 		return fmt.Errorf("convert header.md: %w", err)
 	}
-	footerHTML, err := markdownutil.MarkdownToHTML(footerSrc)
+	footerHTML, err := markdownutil.MarkdownToStyledHTML(footerSrc, quietFont(cfg))
 	if err != nil {
 		return fmt.Errorf("convert footer.md: %w", err)
 	}
@@ -295,10 +302,14 @@ func Render(contentDir, distDir string) error {
 			}
 
 			title := markdownutil.ExtractH1(src)
-			description := markdownutil.ExtractFirstParagraph(src)
+			meta, err := pageMeta(contentDir, absPath)
+			if err != nil {
+				return err
+			}
+			description := describe(src, meta)
 			firstImage := markdownutil.ExtractFirstImage(src)
 
-			bodyHTML, err := markdownutil.MarkdownToHTML(src)
+			bodyHTML, err := markdownutil.MarkdownToStyledHTML(src, articleFont(cfg))
 			if err != nil {
 				return fmt.Errorf("convert %s: %w", relPath, err)
 			}
@@ -314,9 +325,12 @@ func Render(contentDir, distDir string) error {
 				imageURL = firstImage
 			}
 
-			bodyHTML += seriesNavHTML(contentDir, slashRel)
+			link, body, err := layoutPage(cfg, contentDir, slashRel, src, meta, headerHTML, bodyHTML, footerHTML)
+			if err != nil {
+				return fmt.Errorf("layout %s: %w", relPath, err)
+			}
 
-			html := pageTemplate(cfg, title, description, pageURL, siteURL, imageURL, headerHTML, bodyHTML, footerHTML)
+			html := pageTemplate(cfg, title, description, pageURL, siteURL, imageURL, link, body)
 
 			// Determine output .html path
 			htmlDestPath := strings.TrimSuffix(destPath, ".md") + ".html"
@@ -353,6 +367,7 @@ func Render(contentDir, distDir string) error {
 				title:       title,
 				description: description,
 				url:         pageURL,
+				date:        meta.Date,
 				isPost:      isPost,
 				is404:       is404,
 			})
@@ -408,11 +423,11 @@ func RenderSingle(contentDir, mdPath string, w io.Writer) error {
 		return fmt.Errorf("read footer/index.md: %w", err)
 	}
 
-	headerHTML, err := markdownutil.MarkdownToHTML(headerSrc)
+	headerHTML, err := markdownutil.MarkdownToStyledHTML(headerSrc, quietFont(cfg))
 	if err != nil {
 		return fmt.Errorf("convert header.md: %w", err)
 	}
-	footerHTML, err := markdownutil.MarkdownToHTML(footerSrc)
+	footerHTML, err := markdownutil.MarkdownToStyledHTML(footerSrc, quietFont(cfg))
 	if err != nil {
 		return fmt.Errorf("convert footer.md: %w", err)
 	}
@@ -426,10 +441,14 @@ func RenderSingle(contentDir, mdPath string, w io.Writer) error {
 	}
 
 	title := markdownutil.ExtractH1(src)
-	description := markdownutil.ExtractFirstParagraph(src)
+	meta, err := pageMeta(contentDir, mdPath)
+	if err != nil {
+		return err
+	}
+	description := describe(src, meta)
 	firstImage := markdownutil.ExtractFirstImage(src)
 
-	bodyHTML, err := markdownutil.MarkdownToHTML(src)
+	bodyHTML, err := markdownutil.MarkdownToStyledHTML(src, articleFont(cfg))
 	if err != nil {
 		return fmt.Errorf("convert %s: %w", mdPath, err)
 	}
@@ -449,9 +468,12 @@ func RenderSingle(contentDir, mdPath string, w io.Writer) error {
 		imageURL = firstImage
 	}
 
-	bodyHTML += seriesNavHTML(contentDir, slashRel)
+	link, body, err := layoutPage(cfg, contentDir, slashRel, src, meta, headerHTML, bodyHTML, footerHTML)
+	if err != nil {
+		return fmt.Errorf("layout %s: %w", mdPath, err)
+	}
 
-	html := pageTemplate(cfg, title, description, pageURL, siteURL, imageURL, headerHTML, bodyHTML, footerHTML)
+	html := pageTemplate(cfg, title, description, pageURL, siteURL, imageURL, link, body)
 	_, err = io.WriteString(w, html)
 	return err
 }
@@ -493,6 +515,9 @@ func writeFeed(distDir, siteURL string, cfg markdownutil.SiteConfig, pages []pag
 		sb.WriteString(fmt.Sprintf("    <link>%s</link>\n", escapeHTML(p.url)))
 		sb.WriteString(fmt.Sprintf("    <guid>%s</guid>\n", escapeHTML(p.url)))
 		sb.WriteString(fmt.Sprintf("    <description>%s</description>\n", escapeHTML(p.description)))
+		if t, err := time.Parse("2006-01-02 -0700", p.date+" +0900"); err == nil {
+			sb.WriteString(fmt.Sprintf("    <pubDate>%s</pubDate>\n", t.Format(time.RFC1123Z)))
+		}
 		sb.WriteString("  </item>\n")
 	}
 

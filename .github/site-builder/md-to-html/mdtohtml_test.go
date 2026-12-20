@@ -36,10 +36,10 @@ func TestRender_BasicPage(t *testing.T) {
 		snippet string
 	}{
 		{"title tag", "<title>Home</title>"},
-		{"h1 in main", "<h1>Home</h1>"},
-		{"header present", "<header>"},
-		{"footer present", "<footer>"},
-		{"meta description", `content="Welcome to my site."`},
+		{"h1", ">Home</font></h1>"},
+		{"intro", ">Welcome to my site.</font></p>"},
+		{"doctype", "DTD HTML 4.01 Transitional"},
+		{"meta description", `name="description" content="Welcome to my site."`},
 		{"viewport meta", `name="viewport"`},
 		{"html lang ko", `lang="ko"`},
 	}
@@ -177,5 +177,93 @@ func TestRender_SkipsRepositoryFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(distDir, "index.html")); err != nil {
 		t.Errorf("expected site page to be rendered: %v", err)
+	}
+}
+
+func writeSite(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func TestRender_HomeAndLists(t *testing.T) {
+	logo, err := os.ReadFile("../../../logo.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"index.yaml":         "site:\n  name: n\n  url: https://x.example\n  font: f\n  width: 600\n",
+		"index.md":           "# Home\n\nHi.\n\n## Apps\n\n- ![](a.webp) [A](https://a.example) ([iOS](https://i.example))\n    - About A\n",
+		"logo.webp":          string(logo),
+		"header/index.md":    "[![Logo](/logo.webp)](/)\n",
+		"footer/index.md":    "[X](https://x.example) | [Y](https://y.example)\n",
+		"posts/p/index.md":   "# P\n\nBody text.\n",
+		"posts/p/index.yaml": "date: 2026-01-02\ndescription: About P\nimage: p.webp\n",
+		"posts/p/p.webp":     "",
+	}
+	list := "# Posts\n\n- [P](p/)\n"
+	for _, name := range []string{"q1", "q2", "q3", "q4", "q5"} {
+		files["posts/"+name+"/index.md"] = "# " + name + "\n\nFirst paragraph.\n"
+		list += "- [" + name + "](" + name + "/)\n"
+	}
+	files["posts/index.md"] = list
+	src, dist := writeSite(t, files), t.TempDir()
+	if err := Render(src, dist); err != nil {
+		t.Fatal(err)
+	}
+	for page, want := range map[string][]string{
+		"index.html": {
+			`<h1 align="center"><img src="/logo.webp" alt="Logo" width="72"`,
+			`<a href="/posts/p/"><img src="/posts/p/p.webp" alt="" width="60"`,
+			`<a href="/posts/p/"><font color="#2c2520">P</font></a>`,
+			">About P<br>2026년 1월 2일</font>", ">First paragraph.</font>", ">전체 보기</font></a>",
+			`<a href="https://a.example"><img src="a.webp"`,
+			`(<a href="https://i.example"><font color="#857767">iOS</font></a>)`, ">About A</font>",
+		},
+		"posts/index.html": {`width="48"`, `<img src="p/p.webp"`, "2026년 1월 2일", ">q5</font></a>"},
+		"posts/p/index.html": {
+			"<small>P</small></font></h1>", "Body text.", ">2026년 1월 2일</font></p>", `name="description" content="About P"`,
+		},
+	} {
+		html := readFile(t, filepath.Join(dist, page))
+		for _, w := range want {
+			if !strings.Contains(html, w) {
+				t.Errorf("%s: missing %q", page, w)
+			}
+		}
+	}
+	if !strings.Contains(readFile(t, filepath.Join(dist, "feed.xml")), "<pubDate>Fri, 02 Jan 2026 00:00:00 +0900</pubDate>") {
+		t.Error("feed.xml: missing the date of the post")
+	}
+	for _, name := range []string{"feed.xml", "llms.txt"} {
+		for _, want := range []string{"Hi.", "About P"} {
+			if !strings.Contains(readFile(t, filepath.Join(dist, name)), want) {
+				t.Errorf("%s: missing %q", name, want)
+			}
+		}
+	}
+	if strings.Contains(readFile(t, filepath.Join(dist, "index.html")), ">q5<") {
+		t.Error("home page must show only the recent posts")
+	}
+}
+
+func TestRender_InvalidPostMeta(t *testing.T) {
+	for _, meta := range []string{"date: yesterday\n", "image: missing.webp\n", "descripton: typo\n"} {
+		src := writeSite(t, map[string]string{
+			"header/index.md": "", "footer/index.md": "", "index.md": "# Home\n",
+			"posts/p/index.md": "# P\n", "posts/p/index.yaml": meta,
+		})
+		if err := Render(src, t.TempDir()); err == nil {
+			t.Errorf("expected an error for %q", meta)
+		}
 	}
 }

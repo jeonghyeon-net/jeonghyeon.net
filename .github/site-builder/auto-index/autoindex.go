@@ -51,17 +51,28 @@ func isSeries(subDirs []string) bool {
 }
 
 // generateMarkdown produces the markdown content for an auto-generated index.
-func generateMarkdown(folderPath, folderName string, subDirs []string, cfg markdownutil.SiteConfig) string {
+func generateMarkdown(folderPath, folderName string, subDirs []string, cfg markdownutil.SiteConfig) (string, error) {
 	title := cfg.Titles[folderName]
 	if title == "" {
 		title = titleFromDirName(folderName)
 	}
 	series := isSeries(subDirs)
 
-	// Sort: alphabetically for regular, numerically (alphabetically on prefixed names) for series.
+	// Sort: newest first for regular, numerically (alphabetically on prefixed names) for series.
 	sorted := make([]string, len(subDirs))
 	copy(sorted, subDirs)
 	sort.Strings(sorted)
+	if !series {
+		dates := make(map[string]string, len(sorted))
+		for _, dir := range sorted {
+			meta, err := markdownutil.LoadPostMeta(filepath.Join(folderPath, dir))
+			if err != nil {
+				return "", err
+			}
+			dates[dir] = meta.Date
+		}
+		sort.SliceStable(sorted, func(i, j int) bool { return dates[sorted[i]] > dates[sorted[j]] })
+	}
 
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("# %s\n\n", title))
@@ -75,7 +86,7 @@ func generateMarkdown(folderPath, folderName string, subDirs []string, cfg markd
 		}
 	}
 
-	return sb.String()
+	return sb.String(), nil
 }
 
 // Generate scans contentDir and returns a map of (slash-separated relative path) -> generated markdown
@@ -132,7 +143,10 @@ func Generate(contentDir string) (map[string]string, error) {
 		}
 
 		folderName := filepath.Base(absPath)
-		content := generateMarkdown(absPath, folderName, subDirs, cfg)
+		content, err := generateMarkdown(absPath, folderName, subDirs, cfg)
+		if err != nil {
+			return err
+		}
 
 		key := filepath.ToSlash(filepath.Join(relPath, "index.md"))
 		result[key] = content

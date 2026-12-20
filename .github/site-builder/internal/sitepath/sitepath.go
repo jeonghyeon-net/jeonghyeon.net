@@ -24,7 +24,7 @@ func IsExcluded(sourceRoot, path string) bool {
 	}
 
 	switch strings.ToLower(rootName) {
-	case "authors", "authors.md", "changelog.md", "code_of_conduct.md", "contributing.md",
+	case "authors", "authors.md", "changelog.md", "claude.md", "code_of_conduct.md", "contributing.md",
 		"go.mod", "go.sum", "license", "license.md", "license.txt", "makefile",
 		"package-lock.json", "package.json", "pnpm-lock.yaml", "readme", "readme.md",
 		"security.md", "yarn.lock":
